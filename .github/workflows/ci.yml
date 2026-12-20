@@ -1,0 +1,16 @@
+name: macOS checks
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 scripts/privacy.py
+      - run: bash Mac/build.sh
+      - run: python3 scripts/privacy.py --app
+      - run: brew install uv ffmpeg
+      - run: uv run --no-project --python 3.11 --with numpy --with pillow python -B tests/smoke.py

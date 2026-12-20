@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 340" role="img" aria-labelledby="title">
+  <title id="title">VerseDeck · AI Music Studio for macOS</title>
+  <defs>
+    <pattern id="grooves" width="7" height="7" patternUnits="userSpaceOnUse"><path stroke="#37383e" d="M0 0H7"/></pattern>
+    <radialGradient id="vinyl"><stop stop-color="#303238"/><stop offset="1" stop-color="#14151a"/></radialGradient>
+  </defs>
+  <rect width="1200" height="340" rx="26" fill="#101114"/>
+  <circle cx="959" cy="173" r="272" fill="url(#vinyl)" stroke="#47494e"/>
+  <g fill="none" stroke="#494b51" stroke-width="1" opacity=".75">
+    <circle cx="959" cy="173" r="246"/><circle cx="959" cy="173" r="238"/><circle cx="959" cy="173" r="211"/>
+    <circle cx="959" cy="173" r="200"/><circle cx="959" cy="173" r="165"/><circle cx="959" cy="173" r="157"/><circle cx="959" cy="173" r="135"/>
+  </g>
+  <circle cx="959" cy="173" r="106" fill="#c7ff29"/>
+  <path d="M893 193l43 70 46-88m0 44v16m20-30v44m20-26v9" transform="translate(0 -44)" stroke="#101114" stroke-width="14" fill="none" stroke-linejoin="round" stroke-linecap="round"/>
+  <g font-family="Helvetica,Arial,sans-serif">
+    <text x="68" y="83" fill="#c7ff29" font-size="17" letter-spacing="4">AI MUSIC STUDIO  /  macOS</text>
+    <text x="60" y="204" fill="#fafafa" font-size="108" font-weight="700" letter-spacing="-5">VerseDeck</text>
+    <text x="68" y="269" fill="#c0c1c6" font-size="24">Write   /   Produce   /   Record   /   Mix</text>
+  </g>
+</svg>
