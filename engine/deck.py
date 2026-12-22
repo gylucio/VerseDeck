@@ -1,15 +1,35 @@
 """VerseDeck local stage runner. Each invocation writes a new take."""
-import json, sys, secrets, shutil, re
+import json, sys, secrets, shutil, re, subprocess
 import numpy as np
 from pathlib import Path
 from ace import synth, stems, reference, change_voice, master, finish
-from produce import local_writer, ff, read, SR, save
+from produce import export, local_writer, ff, read, SR, save, ROOT
 
 
 def render(p, d):
     i = p["stage"]
     paths = [Path(x) for x in p["takes"]]
+    if i == 6 and p.get("replaceCover"):
+        source = paths[6]
+        plan = json.loads((source / "plan.json").read_text())
+        tracks = plan["tracks"]
+        tracks[0]["title"] = p["title"]
+        plan["artist"] = p["artist"]
+        plan["album"] = p.get("albumTitle") or p["title"]
+        out = d / "专辑"
+        out.mkdir()
+        for n in range(1, len(tracks) + 1):
+            for ext in [".wav", ".mp3", ".lrc", "-lyrics.txt"]:
+                name = f"{n:02}{ext}"
+                shutil.copyfile(source / "专辑" / name, out / name)
+        for name in ["01-before.wav", "01-backing.wav", "歌词时间说明.txt"]:
+            if (source / "专辑" / name).is_file():
+                shutil.copyfile(source / "专辑" / name, out / name)
+        (d / "plan.json").write_text(json.dumps(plan, ensure_ascii=False))
+        export(plan, out, not plan.get("original"), p.get("coverPath"))
+        return
     seconds = p["seconds"]
+    pop = p.get("isPop", False)
     if not 15 <= seconds <= 240:
         raise ValueError("时长应为 15 到 240 秒")
     if i == 1:
@@ -18,12 +38,14 @@ def render(p, d):
         from mlx_lm import generate
         from mlx_lm.sample_utils import make_sampler, make_logits_processors
         model, tokenizer = local_writer()
-        count = min(100, max(4, round(seconds * p["bpm"] / 240 * 0.92)))
+        count = min(100, max(4, round(seconds * p["bpm"] / 240 * (0.50 if pop else 0.92))))
         prompt = p.get("draftPrompt") or (p["brief"] + "\n" + p.get("writingGuide", "") + "\n" + p["story"])
         if p.get("revision"):
             prompt += "\n保留未修改的段落，输出完整歌词，不解释。"
         else:
             prompt += f"\n一次写完约{count}行。只输出原创歌词和独占一行的英文段落标签，例如 [Verse]，不要输出分析。"
+        if not p["title"].strip() or (p["title"] == "未命名作品" and not p.get("titleEdited")):
+            prompt += "\n第一行必须是 [Title] 加原创歌名，从第二行开始输出分段歌词。"
         text = tokenizer.apply_chat_template([dict(role="user", content=prompt)], tokenize=False,
                                              add_generation_prompt=True, enable_thinking=False)
         raw = generate(model, tokenizer, prompt=text, max_tokens=200 + count * 24, verbose=False,
@@ -50,11 +72,15 @@ def render(p, d):
     track = dict(title=p["title"], bpm=p["bpm"], style=p["style"], lyrics=lines, script=script)
     album = (p.get("albumTitle") or "").strip()
     plan = dict(palette=p.get("palette", "lime"), album=album or p["title"], artist=p["artist"], tracks=[track])
+    plan["single"] = not album
     plan["original"] = bool(p.get("original") or p.get("blend") == 0)
     (d / "plan.json").write_text(json.dumps(plan, ensure_ascii=False))
     if i == 2:
         vocal = p.get("vocalPrompt", "clear rhythmic verses")
-        caption = f"{p['style']} {p.get('language', 'Mandarin Chinese')} rap, solo male emcee, upfront vocals, lyrics in order, {p['bpm']} BPM, {vocal}, {p['caption']}"
+        if pop:
+            caption = f"{p.get('language', 'Mandarin Chinese')} {p['style']}, sung pop melody, {p['bpm']} BPM, {vocal}, {p['caption']}"
+        else:
+            caption = f"{p['style']} {p.get('language', 'Mandarin Chinese')} rap, solo emcee, upfront vocals, lyrics in order, {p['bpm']} BPM, {vocal}, {p['caption']}"
         region = None
         if p.get("repair"):
             a, b, instruction = p["repair"]
@@ -98,6 +124,12 @@ def render(p, d):
             if len(read(ref)) < SR * 3 or read(ref).std() < 0.002:
                 raise ValueError("请录制至少 3 秒清晰人声")
         change_voice(d, "01", seconds, ref, p.get("detailed", False))
+        if pop or p.get("detailed"):
+            # The converted take remains usable when the optional diagnostic fails.
+            check = subprocess.run([ROOT / ".voice/bin/python", Path(__file__).resolve().with_name("align.py"),
+                                    "--pitch", d.resolve()], cwd=ROOT / ".seed-vc")
+            if check.returncode:
+                print("Pitch analysis unavailable, review vocals manually.", flush=True)
     elif i == 5:
         lead = paths[4] / "01-lead.wav"
         amount = 1 if p.get("original") else float(p.get("blend", 100)) / 100
@@ -107,14 +139,13 @@ def render(p, d):
             x, y = read(lead), read(d / "01-guide.wav")
             mixed = x * amount + y * (1 - amount)
             save(d / "01-lead.wav", mixed / max(1, np.max(np.abs(mixed))))
-        master(d, "01", seconds, 10 ** (p["gain"] / 20), p.get("space", 0), p.get("compression", 0), p["bpm"], p.get("doubling", 0), p.get("polish", False))
+        master(d, "01", seconds, 10 ** (p["gain"] / 20), p.get("space", 0), p.get("compression", 0), p["bpm"], p.get("doubling", 0), p.get("polish", False), pop=pop)
         x = np.frombuffer(ff("-i", d / "专辑/01.wav", "-f", "f32le", "-"), "<f4")
         if not np.isfinite(x).all() or np.std(x) < 0.002:
             raise ValueError("混音异常，请回听分轨")
         rms = np.sqrt(np.mean(x.reshape(-1, 2 * SR // 10) ** 2, axis=1))
         active = np.flatnonzero(rms > 0.0001)
         gap = int(np.diff(active).max() - 1) if len(active) > 1 else 0
-        import subprocess
         meter = subprocess.run(["ffmpeg", "-hide_banner", "-i", d / "专辑/01.mp3", "-af",
                                 "loudnorm=print_format=json", "-f", "null", "-"], stderr=subprocess.PIPE, text=True, check=True).stderr
         measured, _ = json.JSONDecoder().raw_decode(meter[meter.rindex("{"):])
@@ -168,12 +199,9 @@ def render(p, d):
                 key = f"{index:02}"
                 ff("-i", folder / "专辑/01.wav", "-af", "loudnorm=I=-14:TP=-1.8:LRA=9,aresample=44100",
                    "-c:a", "pcm_s24le", out / (key+".wav"))
-                item = plan["tracks"][index-1]
-                ff("-i", out / (key+".wav"), "-metadata", "album="+album, "-metadata", "track="+str(index),
-                   "-metadata", "title="+item["title"], "-metadata", "artist="+item.get("artist",p["artist"]),
-                   "-b:a", "256k", out / (key+".mp3"))
+                ff("-i", out / (key+".wav"), "-b:a", "256k", out / (key+".mp3"))
             (d / "plan.json").write_text(json.dumps(plan,ensure_ascii=False))
-        finish(plan, d, seconds, cover=bool(album and p.get("includeCover")))
+        finish(plan, d, seconds, cover=p.get("coverPath"))
 
 
 if __name__ == "__main__":

@@ -3,7 +3,7 @@
 import json, subprocess, sys, shutil
 from pathlib import Path
 import numpy as np
-from produce import ROOT, SR, ff, read, save, artwork, export, convert
+from produce import ROOT, SR, ff, read, save, export, convert
 from fetch_models import files
 
 ACE = ROOT / ".ace"
@@ -152,6 +152,24 @@ def stems(source, d, key, seconds):
         )
 
 
+def align_dynamics(guide, converted):
+    # Compare onset envelopes, not waveforms: the two timbres differ.
+    def onsets(x):
+        level = np.sqrt(np.mean(x.reshape(-1, SR // 100) ** 2, axis=1))
+        return np.maximum(0, np.diff(np.log1p(level * 100)))
+    a, b = onsets(guide), onsets(converted)
+    scale = np.linalg.norm(a) * np.linalg.norm(b)
+    if scale < 1e-6:
+        return converted
+    scores = np.array([np.dot(a[max(0, -k):len(a)-max(0, k)], b[max(0, k):len(b)-max(0, -k)]) / scale
+                       for k in range(-16, 17)])
+    lag = int(scores.argmax()) - 16
+    if scores.max() < max(0.18, scores[16] + 0.05):
+        return converted
+    shift = lag * (SR // 100)
+    return np.pad(converted, (max(-shift, 0), max(shift, 0)))[max(shift, 0):max(shift, 0)+len(guide)]
+
+
 def change_voice(d, key, seconds, ref, detailed=False):
     n = seconds * SR
     guide = read(d / f"{key}-guide.wav")
@@ -164,6 +182,8 @@ def change_voice(d, key, seconds, ref, detailed=False):
             raise ValueError("去除开头静音后有效参考过短，请重录")
         ref = clean
     converted = convert(d, key, ref, n, detailed)
+    if detailed:
+        converted = align_dynamics(guide, converted)
     # Follow the source dynamics to suppress voice hallucinations in instrumental gaps.
     rms = lambda x: np.sqrt(np.mean(x.reshape(-1, 441) ** 2, axis=1) + 1.0e-10)
     envelope = np.convolve(rms(guide), np.ones(13) / 13, "same")
@@ -171,14 +191,18 @@ def change_voice(d, key, seconds, ref, detailed=False):
     gain = ratio * np.clip(envelope / 0.012, 0, 1)
     if detailed:
         # Limit gain pumping in breaths and between words.
-        gain = np.convolve(np.minimum(gain, 2), np.hanning(9) / 4, "same")
+        # Track the phrase contour without flattening consonants and vibrato.
+        window = np.hanning(27)
+        slow = np.convolve(gain, window / window.sum(), "same")
+        gain = np.minimum(2, 0.55 * gain + 0.45 * slow)
+        gain *= np.clip(envelope / 0.004, 0, 1)
     converted *= np.interp(np.arange(n) / 441, np.arange(len(gain)), gain)
     if np.std(converted) < 0.002:
         raise ValueError("换声后音量过低")
-    save(d / f"{key}-lead.wav", converted)
+    save(d / f"{key}-lead.wav", converted / max(1, np.max(np.abs(converted)) / 0.97))
 
 
-def master(d, key, seconds, gain=1.12, space=0, compression=0, bpm=93, doubling=0, polish=False):
+def master(d, key, seconds, gain=1.12, space=0, compression=0, bpm=93, doubling=0, polish=False, pop=False):
     n = seconds * SR
     out = d / "专辑"
     out.mkdir(exist_ok=True)
@@ -187,6 +211,8 @@ def master(d, key, seconds, gain=1.12, space=0, compression=0, bpm=93, doubling=
     fx = "highpass=f=68,"
     if polish:
         fx += "equalizer=f=260:t=q:w=1:g=-1.6,equalizer=f=3100:t=q:w=1:g=1.3,deesser=i=0.25:m=0.35:f=0.55,"
+    if pop and polish:
+        fx = "highpass=f=60,equalizer=f=300:t=q:w=1:g=-1.2,highshelf=f=8500:g=1.0,deesser=i=0.22:m=0.34:f=0.55,"
     if compression:
         fx += f"acompressor=threshold=0.10:ratio={1+compression/25}:attack=12:release=110:makeup={1+compression/160},"
     if space:
@@ -200,6 +226,11 @@ def master(d, key, seconds, gain=1.12, space=0, compression=0, bpm=93, doubling=
         mix = ("[vox];[vox]asplit[v][key];[0:a]highpass=f=27[beat];"
                "[beat][key]sidechaincompress=threshold=0.07:ratio=1.5:attack=12:release=160[bed];[bed][v]")
     chain = f"{voice}{mix}amix=inputs=2:normalize=0,loudnorm=I=-14:TP=-1.5:LRA=8,aresample=44100,apad,atrim=end_sample={n},afade=t=out:st={seconds - 1}:d=1"
+    if pop and polish:
+        # Gentler, slower ducking keeps sustained notes from pumping the backing.
+        chain = chain.replace("ratio=1.5:attack=12:release=160", "ratio=1.3:attack=22:release=240")
+    if pop:
+        chain = chain.replace("TP=-1.5:LRA=8", "TP=-1.9:LRA=10").replace("attack=12:release=110", "attack=24:release=190")
     ff(
         "-i",
         d / f"{key}-backing.wav",
@@ -229,6 +260,4 @@ def finish(plan, d, seconds, *, cover=False):
             "\n".join(f"[{int(s // 60):02}:{s % 60:05.2f}]" + line for s, line in zip(times, t["lyrics"]))
         )
         (out / (k + "-lyrics.txt")).write_text(t.get("script") or "\n".join(t["lyrics"]))
-    if cover:
-        artwork(plan).save(out / "cover.png")
-    export(plan, out, not plan.get("original"))
+    export(plan, out, not plan.get("original"), cover)

@@ -9,7 +9,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 FILES = set("""
 .gitignore .github/workflows/ci.yml Build.command CONTRIBUTING.md LICENSE NOTICE.md README.md
-README.zh-CN.md SECURITY.md docs/guide.md docs/guide.zh-CN.md docs/banner.svg docs/studio.png
+README.zh-CN.md SECURITY.md docs/guide.md docs/guide.zh-CN.md docs/banner.svg docs/studio.png docs/studio.zh-CN.png
 Mac/Artists.json Mac/Cloud.swift Mac/Deck.swift Mac/Delivery.swift Mac/Direction.swift
 Mac/English.json Mac/Setup.swift Mac/Studio.swift Mac/build.sh
 engine/LICENSE-GPL-3.0 engine/ace.py engine/align.py engine/build_ace.sh engine/deck.py engine/fetch_models.py
@@ -86,7 +86,7 @@ def main():
         print("App scan passed")
     if args.archive:
         (ROOT / "dist").mkdir(exist_ok=True)
-        with zipfile.ZipFile(ROOT / "dist/VerseDeck-0.9.0-source.zip", "w") as archive:
+        with zipfile.ZipFile(ROOT / "dist/VerseDeck-1.0.0-source.zip", "w") as archive:
             for name, data in content.items():
                 entry = zipfile.ZipInfo("VerseDeck/" + name)
                 entry.external_attr = (0o100755 if name.endswith((".sh", ".command")) else 0o100644) << 16

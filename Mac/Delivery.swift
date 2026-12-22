@@ -77,6 +77,11 @@ extension Song {
     }
   }
   func instructions(_ voice: Delivery, writing: Bool = false) -> String {
+    if isPop {
+      let lead = writing ? languageGuide + "。" + design.writing
+        : "fully sung lead, tuneful legato, clear diction, natural breaths, sustained vowels"
+      return [lead, design.popCues(writing)].filter { !$0.isEmpty }.joined(separator: "; ")
+    }
     var parts = [String]()
     for k in sections {
       var cues = [String]()
@@ -92,6 +97,7 @@ extension Song {
   var selectedDelivery: Delivery { candidates.first { $0.id == takes[2] }?.delivery ?? Delivery() }
   var variants: [Delivery] {
     let current = delivery ?? Delivery()
+    if isPop { return Array(repeating: current, count: 4) }
     return [current] + [0, 5, 6, 1].map { Delivery($0) }.filter { $0.name != current.name }
   }
 }
@@ -177,7 +183,7 @@ struct PerformancePanel: View {
         Text(ui("生成提示按低、中、高三档传达，英文占比在歌词页设置。修音感描述唱腔，不会校正已录制的音高。")).font(.caption).foregroundStyle(
           .secondary)
       }
-    }.padding(15).background(.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
+    }.padding(15).background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 12))
   }
 }
 extension Delivery {
@@ -191,18 +197,20 @@ extension Delivery {
 }
 struct ListeningNotes: View {
   let style: Delivery
+  var pop = false
   @Binding var scores: [Int]
-  let labels = ["歌词准确", "咬字", "律动", "旋律", "情绪", "声线", "混音"]
+  var weights: [Int] { pop ? [10,10,15,25,20,10,10] : style.weights }
+  var labels: [String] { pop ? ["歌词准确","咬字","音准","旋律","情绪","长音","混音"] : ["歌词准确", "咬字", "律动", "旋律", "情绪", "声线", "混音"] }
   var body: some View {
-    let total = zip(scores, style.weights).reduce(0) { $0 + $1.0 * $1.1 }
+    let total = zip(scores, weights).reduce(0) { $0 + $1.0 * $1.1 }
     DisclosureGroup(
       scores.count == 7 && !scores.contains(-1)
         ? "我的试听评分 · " + String(format: "%.1f / 100", Double(total) / 5) : "试听打分 · 按唱法加权"
     ) {
-      Text(style.focus).foregroundStyle(.secondary)
+      Text(pop ? "回听长音、换气、旋律走向和高音稳定性。" : style.focus).foregroundStyle(.secondary)
       ForEach(0..<7, id: \.self) { j in
         Picker(
-          labels[j] + " · " + String(style.weights[j]) + "%",
+          labels[j] + " · " + String(weights[j]) + "%",
           selection: Binding(get: { scores[j] }, set: { scores[j] = $0 })
         ) {
           Text(ui("未评")).tag(-1)

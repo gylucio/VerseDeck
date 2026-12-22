@@ -9,6 +9,8 @@ func ready(_ name: String) -> Bool {
 }
 
 struct SetupView: View {
+  var configure: () -> Void = {}
+  @State private var route = 0
   @Environment(\.dismiss) private var dismiss
   @State private var running = false
   @State private var output = ""
@@ -58,7 +60,20 @@ struct SetupView: View {
       HStack {
         Text(ui("环境与模型")).font(.title.bold())
         Spacer()
-        LanguageSwitch()
+        }
+      Picker(ui("使用方式"), selection: $route) {
+        Text(ui("云端作曲")).tag(0)
+        Text(ui("全本地制作")).tag(1)
+        Text(ui("仅浏览")).tag(2)
+      }.pickerStyle(.segmented)
+      if route == 0 {
+        Text(ui("安装分轨与歌词对齐（已含基础环境），再配置写词和作曲密钥。"))
+        HStack {
+          Button(ui("安装云端制作环境")) { run("audio") }
+          Button(ui("配置密钥")) { configure() }
+        }
+      } else {
+        Text(ui(route == 1 ? "依次安装本地写词、作曲和分轨。需要本人音色时再安装换声。" : "点击进入工作室即可浏览和编辑，无需密钥。"))
       }
       Text(ui("安装将联网下载依赖和模型，缺少 uv 或 FFmpeg 时使用 Homebrew。每项包含基础环境。仅检查不会下载。"))
         .fixedSize(horizontal: false, vertical: true)
@@ -80,14 +95,14 @@ struct SetupView: View {
       ScrollView {
         Text(String(output.suffix(680))).font(.caption.monospaced()).textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .leading)
-      }.frame(height: 112).padding(10).background(.black.opacity(0.3))
+      }.frame(height: 84).padding(10).background(Color.primary.opacity(0.08))
       HStack {
         Button(ui("重新检测")) { run("check") }
         Spacer()
         Button(ui("进入工作室")) { dismiss() }.keyboardShortcut(.defaultAction)
       }
     }.disabled(running).padding(26).frame(width: 600)
-      .interactiveDismissDisabled(running).preferredColorScheme(.dark).tint(lime)
+      .interactiveDismissDisabled(running).tint(lime)
       .onAppear { run("check") }
   }
 }

@@ -3,10 +3,11 @@
 import json, re, sys
 from pathlib import Path
 import numpy as np
-from pypinyin import lazy_pinyin
+
 
 
 def syllables(s):
+    from pypinyin import lazy_pinyin
     tokens = []
     for part in re.findall(r"[一-龥]+|[A-Za-z]+(?:['’][A-Za-z]+)?", s):
         tokens.extend(lazy_pinyin(part) if "一" <= part[0] <= "龥" else [part.lower().replace("’", "'")])
@@ -33,9 +34,19 @@ def align(wav, lines, duration):
             temperature=0.0,
         )
         cache.write_text(json.dumps(result["segments"], ensure_ascii=False, default=float))
+    # Whisper can hallucinate repeated credits in silent vocal stems.
+    from produce import read, SR
+    samples = read(wav)
+    width = SR // 20
+    rms = np.sqrt(np.mean(samples[:len(samples)//width*width].reshape(-1, width) ** 2, axis=1))
+    floor = min(0.002, float(rms.max()) * 0.005) if len(rms) else 0
     heard = []
     time = []
     for seg in json.loads(cache.read_text()):
+        left = max(0, int(seg["start"] * 20) - 2)
+        right = int(seg["end"] * 20) + 3
+        if not np.any(rms[left:right] > floor):
+            continue
         for w in seg.get("words", []):
             syl = syllables(w["word"])
             heard.extend(syl)
@@ -119,7 +130,43 @@ def align(wav, lines, duration):
     return starts
 
 
-if __name__ == "__main__":
+def pitch_review(original, converted):
+    # RMVPE returns one pitch estimate per 10 ms. Ignore short consonants and slides.
+    voiced = (original > 0) & (converted > 0)
+    if voiced.sum() < 50:
+        return None
+    error = np.zeros(len(original))
+    error[voiced] = np.abs(12 * np.log2(converted[voiced] / original[voiced]))
+    review = []
+    for start in range(0, len(error) - 29, 10):
+        if (error[start:start+30] > 1.5).sum() >= 24:
+            if not review or start / 100 - review[-1] >= 3:
+                review.append(round(max(0, start / 100 - 0.5), 2))
+    return review
+
+
+def compare_pitch(folder):
+    import librosa
+    import torch
+    sys.path.insert(0, str(Path.cwd()))
+    from modules.rmvpe import RMVPE
+    from hf_utils import load_custom_model_from_hf
+
+    weights = load_custom_model_from_hf("lj1995/VoiceConversionWebUI", "rmvpe.pt")
+    model = RMVPE(weights, is_half=False, device="cpu")
+    def contour(tag):
+        samples, _ = librosa.load(folder / f"01-{tag}.wav", sr=16000)
+        with torch.inference_mode():
+            return np.concatenate([model.infer_from_audio(samples[i:i+320000])[:2000]
+                                   for i in range(0, len(samples), 320000)])
+    review = pitch_review(contour("guide"), contour("lead"))
+    if review is not None:
+        (folder / "pitch.json").write_text(json.dumps({"review": review}))
+
+
+if __name__ == "__main__" and sys.argv[1] == "--pitch":
+    compare_pitch(Path(sys.argv[2]))
+elif __name__ == "__main__":
     d = Path(sys.argv[1])
     plan = json.loads((d / "plan.json").read_text())
     track = plan["tracks"][int(sys.argv[2]) - 1]

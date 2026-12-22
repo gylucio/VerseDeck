@@ -2,13 +2,14 @@ import base64
 import html
 import json
 import os
+import re
+import shutil
 import subprocess
 import tempfile
 import wave
 import zipfile
 from pathlib import Path
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
 
 ROOT = Path(os.environ["VERSEDECK_RUNTIME"])
 SR = 44100
@@ -31,42 +32,81 @@ def save(path, x):
         w.writeframes((np.clip(x, -1, 1) * 32767).astype("<i2").tobytes())
 
 
-def label(draw, x, y, text, sz, color, width=640):
-    path = "/System/Library/Fonts/STHeiti Medium.ttc"
-    font = ImageFont.truetype(path, sz)
-    while sz > 10 and draw.textlength(text, font=font) > width:
-        sz -= 1
-        font = ImageFont.truetype(path, sz)
-    draw.text((x, y), text, font=font, fill=color, anchor="lm", stroke_width=int(sz >= 50))
+def embed_id3_lyrics(path, plain, lrc):
+    # FFmpeg writes a custom text field for lyrics. Prepend actual ID3v2.3 USLT and SYLT frames.
+    def frame(key, payload):
+        return key + len(payload).to_bytes(4, "big") + b"\0\0" + payload
+
+    def text(value):
+        return value.encode("utf-16") + b"\0\0"
+
+    language = b"zho" if re.search(r"[\u4e00-\u9fff]", plain) else b"eng"
+    prefix = b"\x01" + language
+    frames = frame(b"USLT", prefix + text("") + text(plain))
+    timed = bytearray()
+    for line in lrc.splitlines():
+        match = re.fullmatch(r"\[(\d+):(\d{2})\.(\d{2,3})\](.+)", line)
+        if match:
+            minute, second, fraction, words = match.groups()
+            ms = (int(minute) * 60 + int(second)) * 1000 + int(fraction.ljust(3, "0"))
+            timed += text(words) + ms.to_bytes(4, "big")
+    if timed:
+        frames += frame(b"SYLT", prefix + b"\x02\x01" + text("") + timed)
+    tmp = path.with_suffix(".tmp")
+    with path.open("rb") as src, tmp.open("wb") as dst:
+        header = src.read(10)
+        if header[:6] != b"ID3\x03\0\0":
+            raise ValueError("需要标准 ID3v2.3 标签")
+        size = sum(n << shift for n, shift in zip(header[6:], (21, 14, 7, 0))) + len(frames)
+        dst.write(header[:6] + bytes((size >> shift) & 127 for shift in (21, 14, 7, 0)) + frames)
+        shutil.copyfileobj(src, dst)
+    tmp.replace(path)
 
 
-def artwork(plan):
-    color = {"lime": "#bafa33", "blue": "#72c6fc"}.get(plan.get("palette"), "#f35732")
-    art = Image.new("RGB", (720, 720), color)
-    d = ImageDraw.Draw(art)
-    black = "#15151c"
-    cream = "#fff0c7"
-    brand = "VERSEDECK" if "palette" in plan else "OPENRAP"
-    label(d, 36, 48, brand + "     /     " + plan["artist"], 23, black, 440)
-    label(d, 554, 48, "SIDE   A", 23, black, 130)
-    d.line((36, 80, 684, 80), black, 3)
-    label(d, 32, 151, plan["album"], 100, black, 650)
-    d.ellipse((70, 239, 800, 969), black)
-    for radius in range(155, 355, 7):
-        d.ellipse((435 - radius, 604 - radius, 435 + radius, 604 + radius), "#212129", outline="#3c3838")
-    d.ellipse((300, 469, 570, 739), cream)
-    d.ellipse((414, 583, 456, 625), black)
-    d.rounded_rectangle((34, 307, 318, 385), 12, cream)
-    d.polygon([(65, 380), (66, 409), (99, 380)], cream)
-    label(d, 52, 347, plan["tracks"][0]["style"] if "palette" in plan else plan["tracks"][0]["title"], 32, black, 250)
-    d.rounded_rectangle((394, 398, 683, 470), 12, "#c8f177")
-    d.polygon([(643, 458), (643, 492), (606, 458)], "#c8f177")
-    label(d, 412, 434, str(plan["tracks"][0]["bpm"]) + " BPM" if "palette" in plan else plan["tracks"][-1]["title"], 32, black, 250)
-    label(d, 38, 675, "ALBUM" if "palette" in plan else "%02d   TRACKS" % len(plan["tracks"]), 22, cream, 208)
-    return art
+def tag_masters(plan, out, cover):
+    """Keep the original PCM and MP3 streams. Only the FLAC copy needs encoding."""
+    picture = ["-i", out / "cover.png"] if cover else []
+    attach = ["-map", "1:v:0", "-c:v", "copy", "-disposition:v:0", "attached_pic",
+              "-metadata:s:v:0", "comment=Cover (front)"] if cover else []
+    for i, track in enumerate(plan["tracks"], 1):
+        stem = f"{i:02}"
+        tags = dict(title=track["title"], artist=track.get("artist") or plan["artist"],
+                    album=plan["album"], album_artist=plan["artist"], track=str(i), genre=track["style"])
+        metadata = ["-map_metadata", "-1"]
+        for key, value in tags.items():
+            metadata += ["-metadata", f"{key}={value}"]
+        lrc = (out / (stem + ".lrc")).read_text(encoding="utf-8-sig").strip()
+        plain = "\n".join(track["lyrics"])
+        wav, mp3 = out / (stem + ".wav"), out / (stem + ".mp3")
+        with tempfile.TemporaryDirectory(dir=out) as tmp:
+            tagged = Path(tmp)
+            ff("-i", mp3, *picture, "-map", "0:a:0", "-c:a", "copy", *metadata, *attach,
+               "-id3v2_version", "3", tagged / mp3.name)
+            embed_id3_lyrics(tagged / mp3.name, plain, lrc)
+            ff("-i", wav, *picture, "-map", "0:a:0", "-c:a", "flac", *metadata, *attach,
+               "-metadata", "LYRICS=" + (lrc or plain), "-metadata", "UNSYNCEDLYRICS=" + plain,
+               tagged / (stem + ".flac"))
+            ff("-i", wav, "-map", "0:a:0", "-c:a", "copy", *metadata, tagged / wav.name)
+            # WAV readers vary. Keep RIFF INFO and reuse the MP3's ID3v2 tag for artwork.
+            with (tagged / mp3.name).open("rb") as src, (tagged / wav.name).open("r+b") as dst:
+                header = src.read(10)
+                if header[:3] != b"ID3" or dst.read(4) != b"RIFF":
+                    raise ValueError("无法写入音频标签")
+                size = sum(n << shift for n, shift in zip(header[6:], (21, 14, 7, 0)))
+                tag = header + src.read(size)
+                dst.seek(0, 2)
+                dst.write(b"id3 " + len(tag).to_bytes(4, "little") + tag + b"\0" * (len(tag) % 2))
+                length = dst.tell() - 8
+                dst.seek(4)
+                dst.write(length.to_bytes(4, "little"))
+            for f in tagged.iterdir():
+                f.replace(out / f.name)
 
 
-def export(plan, out, ref):
+def export(plan, out, ref, cover=None):
+    if cover:
+        shutil.copyfile(cover, out / "cover.png")
+    tag_masters(plan, out, bool(cover))
     esc = html.escape
 
     def uri(f):
@@ -99,8 +139,14 @@ def export(plan, out, ref):
     )
     with zipfile.ZipFile(out.parent / "VerseDeck.zip", "w", zipfile.ZIP_DEFLATED, compresslevel=1) as zipout:
         for f in sorted(out.iterdir()):
-            if f.suffix in (".lrc", ".mp3", ".png", ".wav", ".html", ".txt"):
-                zipout.write(f, f.name)
+            if f.suffix in (".lrc", ".mp3", ".flac", ".png", ".wav", ".html", ".txt"):
+                name = f.name
+                if f.stem.isdigit() and 1 <= int(f.stem) <= len(plan["tracks"]):
+                    track = plan["tracks"][int(f.stem) - 1]
+                    credit = (track.get("artist") or plan["artist"]) + " - " + track["title"]
+                    safe = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "-", credit).strip(" .")[:56]
+                    name = f.stem + " " + safe + f.suffix
+                zipout.write(f, name)
 
 
 def convert(folder, key, ref, n, detailed=False):
