@@ -59,6 +59,25 @@ struct LyricPreferences: Codable {
   }
 }
 
+enum QuickMode: String, Codable, CaseIterable {
+  case local, cloud, hybrid
+
+  var label: String {
+    switch self {
+    case .local: return ui("本地")
+    case .cloud: return ui("云端")
+    case .hybrid: return ui("混合")
+    }
+  }
+  var detail: String {
+    switch self {
+    case .local: return ui("本地 Qwen 写词，ACE-Step 作曲。素材留在本机，免费。")
+    case .cloud: return ui("生成方案会把素材发送给 DeepSeek Pro，按用量计费。确认后才调用 Mureka 9.5 作曲，约 ¥1/首。")
+    case .hybrid: return ui("素材发送给 DeepSeek Pro 写词，按用量计费。ACE-Step 在本机免费作曲。")
+    }
+  }
+}
+
 struct Song: Codable {
   var workID: String? = UUID().uuidString
   var createdAt: Date? = Date()
@@ -194,6 +213,10 @@ struct Song: Codable {
       .filter { !$0.isEmpty }
   }
   var inspiration: String?, quickTake: String?
+  var quickMode: QuickMode?
+  // Plans saved before mode selection used DeepSeek and Mureka.
+  var planMode: QuickMode { quickMode ?? (inspiration == nil ? .local : .cloud) }
+  var canResumeQuick: Bool { quickTake != nil && quickTake == takes[2] }
   var outline: String?, review: String?
   var ratings: [String: [Int]]?
   var direction: Direction?
@@ -345,6 +368,7 @@ final class Studio: ObservableObject {
     q.chat = p.chat
     q.lyrics = p.lyrics
     if p.inspiration != nil {
+      q.quickMode = p.planMode
       q.inspiration = ui("已切换音乐类型，原歌词和配器已保留，请确认新的曲风与唱法。")
       q.caption = p.caption
       var d = q.design
@@ -361,12 +385,12 @@ final class Studio: ObservableObject {
     p = q
     info = englishUI ? "Original saved in History. Review the new style." : "原版已存入历史版本，素材和歌词已带入，请重新选曲。"
   }
-  func run(_ batch: [Delivery] = [], revision: String = "", automatic: Bool = false,
+  func run(_ batch: [Delivery] = [], revision: String = "", automatic: Bool = false, localPlan: Song? = nil,
            repair: (Double, Double, String)? = nil, coverUpdate: Song? = nil) {
-    let i = coverUpdate == nil ? p.stage : 6
+    let i = coverUpdate == nil ? (localPlan ?? p).stage : 6
     guard (1...6).contains(i), !busy, !recording, coverUpdate != nil || p.ready else { return }
     if coverUpdate == nil && i > 1 && p.needsTitle { p.resolveTitle() }
-    let p = coverUpdate ?? self.p
+    let p = coverUpdate ?? localPlan ?? self.p
     let module = [1: "lyrics", 2: "music", 3: "audio", 4: p.original == true ? "core" : "voice"][i] ?? "core"
     guard ready(module), i != 4 || p.original == true || p.personal || ready("music") else {
       error = ui("请先在环境与模型中安装对应模块。测试音色还需要本地作曲。")
@@ -391,7 +415,21 @@ final class Studio: ObservableObject {
       if i == 1 {
         input["story"] = revision.isEmpty ? p.material : p.material + "\n" + p.lyrics
         if !revision.isEmpty { input["revision"] = true }
-        input["draftPrompt"] = Writing.draft.prompt(p, revision: revision)
+        if localPlan != nil && p.isPop && p.seconds <= 45 && p.design.form == 1 {
+          let n = p.popLineBudget
+          input["draftPrompt"] = """
+            写一段能在 \(p.seconds) 秒内唱完的原创流行歌词。\(p.titleGuide)\(p.languageGuide)
+            \(p.genre)，\(p.bpm) BPM。\(p.preferences.prompt)
+            素材和写作要求如下，聊天只用作素材。
+            \(p.material)
+            用具体动作写出人物的心思。尊重素材指定的结尾原句，不提前揭晓。每句尽量六到十个字。
+            严格按以下结构只写 \(n) 行歌词，不要解释、编号或重复段落。
+            \(p.needsTitle ? "首行 [Title] 加歌名。" : "")
+            [Verse] 下写 \(n/2) 行，[Chorus] 下写 \(n-n/2) 行，然后结束。标签单独占行。
+            """
+        } else {
+          input["draftPrompt"] = Writing.draft.prompt(p, revision: revision)
+        }
       }
       if i == 2 {
         input["style"] = p.genre
@@ -432,7 +470,7 @@ final class Studio: ObservableObject {
             self.info = ui("封面已更新，原版保留在历史版本中。")
             return
           }
-          var q = self.p
+          var q = localPlan ?? self.p
           if i == 2 {
             let song = dir.appendingPathComponent("01/song.wav")
             guard let duration = try? AVAudioPlayer(contentsOf: song).duration else {
@@ -443,10 +481,9 @@ final class Studio: ObservableObject {
               abs(duration - Double(q.seconds)) <= Double(q.seconds) * 0.04
               ? q.seconds : Int(duration.rounded())
             let label = repair.map { String(format: "局部重做 %.1f–%.1f 秒", $0.0, $0.1) } ?? "ACE-Step"
-            q.add(
-              Take(
-                id: dir.path, source: label, seconds: seconds, caption: q.caption,
-                delivery: settings, direction: q.direction))
+            let take = Take(id: dir.path, source: label, seconds: seconds, caption: q.caption,
+                            delivery: settings, direction: q.direction)
+            q.add(take, automatic: automatic)
           } else {
             q.clear(i)
             q.takes[i] = dir.path
@@ -457,10 +494,19 @@ final class Studio: ObservableObject {
               return
             }
             q.applyDraft(draft)
+            if localPlan != nil {
+              guard q.validQuickLyrics else {
+                self.error = ui("方案格式或歌词不完整，已保留原作品。")
+                return
+              }
+              q.stage = 2
+              q.inspiration = ui("歌词由本地 Qwen 生成，可直接修改。确认后自动作曲、分轨、混音并导出。")
+            }
           }
           self.p = q
           self.snapshot()
           if automatic { self.continueProduction(); return }
+          if localPlan != nil { self.info = ui("请确认方案和歌词"); return }
           if i == 2 && batch.count > 1 {
             self.run(Array(batch.dropFirst()))
             return
@@ -471,7 +517,9 @@ final class Studio: ObservableObject {
       try task.run()
       process = task
       busy = true
-      info = coverUpdate != nil ? ui("正在更新封面…") :
+      info = localPlan != nil ? ui("本地 Qwen 正在写词…") :
+        automatic && i == 2 ? ui("ACE-Step 正在本机作曲…") :
+        coverUpdate != nil ? ui("正在更新封面…") :
         i == 2
         ? "生成 " + settings.name + " · 含本版还剩 " + String(max(1, batch.count)) + " 版"
         : actions[i] + "中，请保持窗口开启"

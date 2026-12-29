@@ -574,10 +574,13 @@ extension Song {
     return takes[2].isEmpty
       ? [] : [Take(id: takes[2], source: "ACE-Step", seconds: seconds, caption: caption)]
   }
-  mutating func add(_ take: Take) {
+  mutating func add(_ take: Take, automatic: Bool = false) {
     let list = candidates
     choices = list + [take]
-    if list.isEmpty && take.seconds == seconds { takes[2] = take.id }
+    if automatic {
+      select(take)
+      quickTake = take.id
+    } else if list.isEmpty && take.seconds == seconds { takes[2] = take.id }
   }
   mutating func select(_ take: Take) {
     clear(3)
@@ -645,11 +648,7 @@ extension Studio {
           ? p.seconds : duration, caption: p.caption, delivery: p.delivery ?? Delivery(),
         direction: p.direction)
       var updated = p
-      updated.add(take)
-      if automatic {
-        updated.select(take)
-        updated.quickTake = take.id
-      }
+      updated.add(take, automatic: automatic)
       p = updated
       snapshot()
       guard error.isEmpty else { return }
@@ -794,7 +793,8 @@ struct Inspiration: Decodable {
     \(p.material)
     """
   }
-  static func apply(_ text: String, to source: Song, kind: String, seconds: Int, voice: String) throws -> Song {
+  static func apply(_ text: String, to source: Song, kind: String, seconds: Int, voice: String,
+                    mode: QuickMode = .cloud) throws -> Song {
     let invalid = CloudError(ui("方案格式或歌词不完整，已保留原作品。"))
     guard let a = text.firstIndex(of: "{"), let b = text.lastIndex(of: "}"), a < b,
           let plan = try? JSONDecoder().decode(Self.self, from: Data(text[a...b].utf8)) else { throw invalid }
@@ -823,6 +823,7 @@ struct Inspiration: Decodable {
     q.lyrics = plan.lyrics
     q.resolveTitle(plan.title ?? "")
     q.inspiration = plan.reason
+    q.quickMode = mode
     q.caption = plan.hook
     q.stage = 2
     q.original = true
@@ -848,21 +849,53 @@ struct Inspiration: Decodable {
       q.delivery = Delivery(i)
     }
     q.direction = d
-    _ = try MusicEngine.mureka.payload(q)
+    if mode == .cloud { _ = try MusicEngine.mureka.payload(q) }
     return q
   }
 }
 
+extension Song {
+  var validQuickLyrics: Bool {
+    let lines = LineReview.lines(lyrics)
+    return (2...120).contains(lines.count) && lines.allSatisfy { $0.count <= 36 }
+  }
+}
+
 extension Studio {
-  @MainActor func propose(kind: String, seconds: Int, voice: String) async {
+  @MainActor func propose(mode: QuickMode, kind: String, seconds: Int, voice: String) async {
     guard !busy, !recording, !p.material.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+    if mode != .cloud && !ready("music") {
+      error = ui("请先在「环境与模型」安装作曲与局部重做。")
+      return
+    }
+    if mode == .local {
+      guard ready("lyrics") else {
+        error = ui("请先在「环境与模型」安装本地写词。")
+        return
+      }
+      var q = p
+      q.clear(1)
+      q.stage = 1
+      q.quickMode = .local
+      q.inspiration = nil
+      q.lyrics = ""
+      q.seconds = seconds == 0 ? 30 : seconds
+      q.original = true
+      q.polish = true
+      var d = q.design
+      d.lead = voice == "auto" ? nil : voice
+      if q.seconds <= 45 && d.intro.isEmpty { d.opening = "开口即唱" }
+      q.direction = d
+      run(localPlan: q)
+      return
+    }
     busy = true
     defer { busy = false }
     info = ui("正在设计方案和歌词…")
     do {
       let text = try await Provider.deep.text(Inspiration.prompt(p, kind: kind, seconds: seconds, voice: voice),
                                               fast: UserDefaults.standard.bool(forKey: "fastDeepSeek"))
-      let proposal = try Inspiration.apply(text, to: p, kind: kind, seconds: seconds, voice: voice)
+      let proposal = try Inspiration.apply(text, to: p, kind: kind, seconds: seconds, voice: voice, mode: mode)
       snapshot()
       guard error.isEmpty else { return }
       p = proposal
@@ -876,16 +909,18 @@ extension Studio {
       error = ui("请先安装基础环境、分轨与歌词对齐。")
       return
     }
-    if p.quickTake == nil || p.quickTake != p.takes[2] {
-      let lines = LineReview.lines(p.lyrics)
-      guard (2...120).contains(lines.count), lines.allSatisfy({ $0.count <= 36 }),
-            !p.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    if !p.canResumeQuick {
+      guard p.validQuickLyrics, !p.artist.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
         error = ui("请检查歌名、艺名和歌词行长。")
         return
       }
       p.stage = 2
+      if p.planMode != .cloud {
+        run(automatic: true)
+        return
+      }
       await music(.mureka, automatic: true)
-      guard p.quickTake == p.takes[2] else { return }
+      guard p.canResumeQuick else { return }
     }
     guard error.isEmpty else { return }
     continueProduction()

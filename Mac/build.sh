@@ -16,7 +16,7 @@ cat > "$out/Info.plist" <<'PLIST'
 <key>CFBundleIconFile</key><string>VerseDeck.icns</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleShortVersionString</key><string>1.0.0</string>
-<key>CFBundleVersion</key><string>17</string>
+<key>CFBundleVersion</key><string>18</string>
 <key>NSMicrophoneUsageDescription</key><string>录制本人的参考音色，仅用于本机说唱换声。</string>
 <key>NSHighResolutionCapable</key><true/>
 </dict></plist>

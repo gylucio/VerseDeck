@@ -619,6 +619,7 @@ struct Deck: View {
         showingWorks = false
         quick.toggle()
         reviseIdea = false
+        if quick { mode = p.planMode }
         if !quick && p.inspiration != nil && p.takes[2].isEmpty { go(1) }
         if !quick && !p.takes[6].isEmpty { go(7) }
         if quick && p.inspiration == nil && hasLyrics { s.snapshot() }
@@ -631,7 +632,7 @@ struct Deck: View {
             Image(systemName: "sparkles").font(.system(size: 21, weight: .semibold))
             VStack(alignment: .leading, spacing: 4) {
               Text(ui("一键生成")).font(.system(size: 18, weight: .bold, design: .rounded))
-              Text(ui("写词按量 · 作曲约 ¥1/首")).font(.caption.weight(.medium))
+              Text(ui("本地免费 · 云端 · 混合")).font(.caption.weight(.medium))
             }.lineLimit(1).minimumScaleFactor(0.85)
             Spacer(minLength: 0)
             Image(systemName: "arrow.up.right").font(.caption.bold())
@@ -641,7 +642,7 @@ struct Deck: View {
               startPoint: .topLeading, endPoint: .bottomTrailing), in: RoundedRectangle(cornerRadius: 15))
         }
       }.buttonStyle(.plain).padding(.vertical, 4)
-        .help(ui(quick ? "返回专业模式" : "打开灵感模式不收费。生成方案和确认作曲分别计费。"))
+        .help(ui(quick ? "返回专业模式" : "选择本地、云端或混合模式，先看歌词再作曲。"))
       Button {
         s.snapshot()
         guard s.error.isEmpty else { return }
@@ -650,6 +651,8 @@ struct Deck: View {
         revision = ""
         s.p = Song.preferred(pop: p.isPop)
         reviseIdea = false
+        mode = .local
+        kind = "auto"
         duration = 0
         lead = "auto"
         s.info = "已新建作品"
@@ -703,6 +706,7 @@ struct Deck: View {
     }.padding(18).frame(width: 224).background(.primary.opacity(0.036)).disabled(locked)
   }
   @State private var quick = false
+  @State private var mode = QuickMode.local
   @State private var reviseIdea = false
   @State private var kind = "auto"
   @State private var duration = 0
@@ -790,6 +794,12 @@ struct Deck: View {
   }
   @ViewBuilder var quickInput: some View {
     sparkHeader.task(id: s.versions.first) { await refreshWorks() }
+    Picker(ui("生成模式"), selection: $mode) {
+      ForEach(QuickMode.allCases, id: \.self) { choice in
+        Text(choice.label).tag(choice)
+      }
+    }.pickerStyle(.segmented)
+    hint(mode.detail)
     songTitleField
     if hasLyrics && p.inspiration == nil {
       hint(ui("当前作品已有歌词。生成新方案会保存原版，继续编辑原稿请进入专业模式。"))
@@ -802,16 +812,16 @@ struct Deck: View {
     }
     importMaterial
     HStack(spacing: 14) {
-      Picker(ui("类型"), selection: Binding(get: { kind }, set: { value in
+      Picker(ui("类型"), selection: Binding(get: { mode == .local ? (p.isPop ? "pop" : "rap") : kind }, set: { value in
         if value == "auto" { kind = value } else { chooseGenre(value == "pop") }
       })) {
-        Text(ui("AI 自选")).tag("auto")
+        if mode != .local { Text(ui("AI 自选")).tag("auto") }
         Text(ui("说唱")).tag("rap")
         Text(ui("流行")).tag("pop")
       }
-      Picker(ui("时长"), selection: $duration) {
-        Text(ui("AI 自选")).tag(0)
-        ForEach([30,60,90,120,155,180,210,240], id: \.self) { Text(clock($0)).tag($0) }
+      Picker(ui("时长"), selection: Binding(get: { mode == .local && duration == 0 ? 30 : duration }, set: { duration = $0 })) {
+        if mode != .local { Text(ui("AI 自选")).tag(0) }
+        ForEach(Set([30,60,90,120,155,180,210,240,duration]).filter { $0 > 0 }.sorted(), id: \.self) { Text(clock($0)).tag($0) }
       }
       Picker(ui("主唱"), selection: $lead) {
         Text(ui("AI 自选")).tag("auto")
@@ -822,7 +832,7 @@ struct Deck: View {
     HStack {
       Button {
         Task {
-          await s.propose(kind: kind, seconds: duration, voice: lead)
+          await s.propose(mode: mode, kind: kind, seconds: duration, voice: lead)
           if s.error.isEmpty { reviseIdea = false; kind = p.isPop ? "pop" : "rap" }
         }
       } label: {
@@ -831,10 +841,9 @@ struct Deck: View {
       }.buttonStyle(.plain).disabled(p.material.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
       if reviseIdea { Button(ui("返回方案")) { reviseIdea = false } }
       Spacer()
-      Button(ui("模型与密钥")) { keys = true }
+      if mode != .local { Button(ui("模型与密钥")) { keys = true } }
     }
-    hint(ui("生成方案会把素材发送给 DeepSeek Pro，按用量计费。确认后才调用 Mureka 9.5 作曲，约 ¥1/首。"))
-    hint(Provider.deep.forecast(p.material.count))
+    if mode != .local { hint(Provider.deep.forecast(p.material.count)) }
     let recent = recentSongs
     if !recent.isEmpty {
       Divider()
@@ -852,10 +861,28 @@ struct Deck: View {
     HStack {
       Text(ui("创作方案")).font(.largeTitle.bold())
       Spacer()
-      Button(ui("调整想法")) { reviseIdea = true }
+      Button(ui("调整想法")) {
+        mode = p.planMode
+        kind = p.isPop ? "pop" : "rap"
+        duration = p.seconds
+        lead = p.design.lead ?? "auto"
+        reviseIdea = true
+      }
+    }
+    if p.planMode != .local && !p.canResumeQuick {
+      Picker(ui("作曲方式"), selection: Binding(get: { p.planMode }, set: { s.p.quickMode = $0 })) {
+        Text(ui("混合 · 本地 ACE-Step")).tag(QuickMode.hybrid)
+        Text(ui("云端 · Mureka 9.5")).tag(QuickMode.cloud)
+      }.pickerStyle(.segmented)
     }
     if let reason = p.inspiration { hint(reason) }
     songTitleField
+    popLengthHint
+    HStack {
+      Text(ui("歌词 · 可直接编辑")).bold()
+      Text(String(LineReview.lines(p.lyrics).count) + (englishUI ? " lines" : " 行")).foregroundStyle(.secondary)
+    }
+    editor(edit(\.lyrics, 2), 210)
     settings
     Text(ui("演唱与副歌")).bold()
     field(ui("演唱与副歌"), edit(\.caption, 2))
@@ -878,20 +905,19 @@ struct Deck: View {
       languages
       deliveryPanel
     }
-    Text(ui("歌词 · 可直接编辑")).bold()
-    editor(edit(\.lyrics, 2), 230)
   }
 
   var quickConfirm: some View {
-    let resume = p.quickTake != nil && p.quickTake == p.takes[2]
-    let recover = !resume && MusicEngine.mureka.canResume(p)
+    let resume = p.canResumeQuick
+    let local = p.planMode != .cloud
+    let recover = !resume && !local && MusicEngine.mureka.canResume(p)
     return HStack {
       Button { Task { await s.produce() } } label: {
         Label(ui(resume ? "继续本地制作" : recover ? "恢复上次作曲" : "确认并生成歌曲"), systemImage: "waveform")
           .bold().padding(12).foregroundStyle(onAccent).background(lime, in: Capsule())
       }.buttonStyle(.plain).disabled(!hasLyrics)
       Spacer()
-      Text(ui(resume ? "复用已有原唱，不再调用音乐模型。" : recover ? "已保存云端响应，优先恢复下载与本地处理。" : "歌词和编曲将发送至 Mureka 9.5，作曲约 ¥1/首，写词费另计。"))
+      Text(ui(resume ? "复用已有原唱，不再调用音乐模型。" : local ? "ACE-Step 在本机免费作曲，保留原唱。" : recover ? "已保存云端响应，优先恢复下载与本地处理。" : "歌词和编曲将发送至 Mureka 9.5，作曲约 ¥1/首，写词费另计。"))
         .font(.callout).foregroundStyle(.secondary)
     }
   }
@@ -907,6 +933,7 @@ struct Deck: View {
     revision = ""
     reviseIdea = false
     s.load(url)
+    mode = p.planMode
     kind = p.isPop ? "pop" : "rap"
     duration = 0
     lead = "auto"
