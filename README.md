@@ -10,8 +10,7 @@ Make Mandarin rap and pop on your Mac. Start with a scene, edit the lyrics, then
 
 Once the models are installed, you can write, generate, separate stems, mix and export offline without an API key.
 
-> [!IMPORTANT]
-> **Build this branch for all three Quick create modes.** The [v1.0.0 release](https://github.com/gylucio/VerseDeck/releases/tag/v1.0.0) supports local production in Professional mode. Its Quick create workflow is cloud-only.
+**[Download VerseDeck 1.0.1 for Apple silicon · DMG](https://github.com/gylucio/VerseDeck/releases/download/v1.0.1/VerseDeck-1.0.1-arm64.dmg)** · [Release notes and checksums](https://github.com/gylucio/VerseDeck/releases/tag/v1.0.1)
 
 ## Choose how to make music
 
@@ -25,18 +24,25 @@ Every mode lets you review the lyrics before generating music. VerseDeck keeps t
 
 ## Make a 30-second demo
 
-### 1. Build the app
+### 1. Install the app
 
-Install Xcode Command Line Tools first. Setup needs internet access and either [Homebrew](https://brew.sh/) or an existing installation of `uv` and `ffmpeg`.
+Open the DMG and drag **VerseDeck Community** to Applications. Quit any older copy before replacing it. Open **Quick create** in the new app to see Local, Cloud and Hybrid.
+
+Initial model setup requires internet access and either [Homebrew](https://brew.sh/) or an existing installation of `uv` and `ffmpeg`. Local music generation and source builds require Xcode Command Line Tools. The app uses an ad hoc signature and has no Apple notarization.
+
+<details>
+<summary>Build from the v1.0.1 source</summary>
 
 ```sh
-git clone --branch feature/quick-create-modes --single-branch https://github.com/gylucio/VerseDeck.git
+git clone --branch v1.0.1 --single-branch https://github.com/gylucio/VerseDeck.git
 cd VerseDeck
 bash Mac/build.sh
 open "dist/VerseDeck Community.app"
 ```
 
-You can also [download this branch](https://github.com/gylucio/VerseDeck/archive/refs/heads/feature/quick-create-modes.zip), unzip it and double-click `Build.command`. Open the app that Finder reveals when the build finishes.
+You can also [download the 1.0.1 source ZIP](https://github.com/gylucio/VerseDeck/releases/download/v1.0.1/VerseDeck-1.0.1-source.zip), unzip it and double-click `Build.command`. Open the app that Finder reveals when the build finishes.
+
+</details>
 
 ### 2. Install the local models
 

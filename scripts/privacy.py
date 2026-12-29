@@ -86,7 +86,7 @@ def main():
         print("App scan passed")
     if args.archive:
         (ROOT / "dist").mkdir(exist_ok=True)
-        with zipfile.ZipFile(ROOT / "dist/VerseDeck-1.0.0-source.zip", "w") as archive:
+        with zipfile.ZipFile(ROOT / "dist/VerseDeck-1.0.1-source.zip", "w") as archive:
             for name, data in content.items():
                 entry = zipfile.ZipInfo("VerseDeck/" + name)
                 entry.external_attr = (0o100755 if name.endswith((".sh", ".command")) else 0o100644) << 16

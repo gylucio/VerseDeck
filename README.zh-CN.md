@@ -10,8 +10,7 @@
 
 安装好模型后，可以离线完成写词、作曲、分轨、混音和导出，无需 API 密钥。
 
-> [!IMPORTANT]
-> **想用三种一键生成模式，请从本分支构建。** [已发布的 v1.0.0 安装包](https://github.com/gylucio/VerseDeck/releases/tag/v1.0.0)支持专业模式本地制作，但其中的「一键生成」只支持云端。
+**[下载 VerseDeck 1.0.1 · Apple 芯片版 DMG](https://github.com/gylucio/VerseDeck/releases/download/v1.0.1/VerseDeck-1.0.1-arm64.dmg)** · [更新说明与校验值](https://github.com/gylucio/VerseDeck/releases/tag/v1.0.1)
 
 ## 选一种方式做歌
 
@@ -25,18 +24,25 @@
 
 ## 做一首 30 秒的小样
 
-### 1. 构建应用
+### 1. 安装应用
 
-先安装 Xcode 命令行工具。首次安装依赖需要联网，请准备好 [Homebrew](https://brew.sh/)，或提前装好 `uv` 和 `ffmpeg`。
+打开 DMG，把 **VerseDeck Community** 拖到「应用程序」。如果已安装旧版，请先退出旧版。打开新版后，在「一键生成」里可以看到本地、云端、混合三个选项。
+
+首次安装模型需要联网，请准备好 [Homebrew](https://brew.sh/)，或提前装好 `uv` 和 `ffmpeg`。本地作曲和从源码构建都需要 Xcode 命令行工具。应用使用本机临时签名，尚未通过 Apple 公证。
+
+<details>
+<summary>从 v1.0.1 源码构建</summary>
 
 ```sh
-git clone --branch feature/quick-create-modes --single-branch https://github.com/gylucio/VerseDeck.git
+git clone --branch v1.0.1 --single-branch https://github.com/gylucio/VerseDeck.git
 cd VerseDeck
 bash Mac/build.sh
 open "dist/VerseDeck Community.app"
 ```
 
-也可以[下载本分支源码](https://github.com/gylucio/VerseDeck/archive/refs/heads/feature/quick-create-modes.zip)，解压后双击 `Build.command`。构建完成后，在访达中打开生成的应用。
+也可以[下载 1.0.1 源码](https://github.com/gylucio/VerseDeck/releases/download/v1.0.1/VerseDeck-1.0.1-source.zip)，解压后双击 `Build.command`。构建完成后，在访达中打开生成的应用。
+
+</details>
 
 ### 2. 安装本地模型
 

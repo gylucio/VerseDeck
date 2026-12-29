@@ -4,7 +4,7 @@
 
 ## What to install
 
-Use an Apple silicon Mac running macOS 14 or later. Follow the [build instructions](../README.md#1-build-the-app) to get all three modes. The app uses an ad hoc signature and has no Apple notarization. Setup downloads model weights separately.
+Use an Apple silicon Mac running macOS 14 or later. Follow the [installation instructions](../README.md#1-install-the-app) to install 1.0.1 or build from source. The app uses an ad hoc signature and has no Apple notarization. Setup downloads model weights separately.
 
 **Setup & models** determines which components are on your Mac. Choose the generation mode for each new song in the studio.
 
@@ -65,7 +65,7 @@ Switch to Pop before choosing references. Saved styles and presets are separate 
 
 ## Troubleshooting
 
-- **Quick create only offers cloud generation.** Check whether you opened the v1.0.0 release. Follow the [README](../README.md) and open `dist/VerseDeck Community.app`. A new song should offer Local, Cloud and Hybrid.
+- **Quick create only offers cloud generation.** Check whether you opened the v1.0.0 release. Quit the older app and follow the [README](../README.md) to install and open 1.0.1. A new song should offer Local, Cloud and Hybrid.
 - **A 30-second track runs long.** Duration is a target. VerseDeck uses the actual duration when it differs substantially. Check the player before timing a presentation.
 - **Lyrics advance too early.** Open **Export → Line timing** and edit the seconds at the start of each line. Rebuild the package and click the lyrics to verify the new positions.
 - **Tencent Cloud returns HTTP 402.** Check your TokenHub balance and model access. If the lyrics are ready, switch to Hybrid on the review screen to generate music locally.
