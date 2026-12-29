@@ -1,55 +1,78 @@
-![VerseDeck — AI Music Studio](docs/banner.svg)
+![VerseDeck AI Music Studio](docs/banner.svg)
 
-**English** · [简体中文](README.zh-CN.md) · [Setup and workflow](docs/guide.md) · [Privacy](SECURITY.md)
+**English** · [简体中文](README.zh-CN.md) · [User guide](docs/guide.md) · [Privacy](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
 # VerseDeck
 
-Write and produce Mandarin rap and pop on an Apple silicon Mac. Start with a story or chat, compare takes, record a voice reference, and export a mix with synchronized lyrics. Each step stays editable. You can work without a ChatGPT session.
+Make Mandarin rap and pop on your Mac. Start with a scene, edit the lyrics, then hear the song. If you like the take but the vocal sits too far back, keep the performance and remix it. If a lyric appears too early, change its timestamp and rebuild the export.
 
-**1.0.0** · macOS 14+ · Apple silicon · SwiftUI + Python 3.11
+**Apple silicon · macOS 14 or later · English and Chinese interface**
 
-![Pop style controls in VerseDeck](docs/studio.png)
+Once the models are installed, you can write, generate, separate stems, mix and export offline without an API key.
 
-## Try it
+> [!IMPORTANT]
+> **Build this branch for all three Quick create modes.** The [v1.0.0 release](https://github.com/gylucio/VerseDeck/releases/tag/v1.0.0) supports local production in Professional mode. Its Quick create workflow is cloud-only.
 
-1. [Download the Apple silicon DMG](https://github.com/gylucio/VerseDeck/releases/download/v1.0.0/VerseDeck-1.0.0-arm64.dmg), open it and drag VerseDeck Community into Applications. To build from source instead, install Xcode Command Line Tools and run
+## Choose how to make music
 
-   ```sh
-   git clone --branch v1.0.0 https://github.com/gylucio/VerseDeck.git
-   cd VerseDeck
-   bash Mac/build.sh
-   open "dist/VerseDeck Community.app"
-   ```
+| Quick create | Lyrics | Music | Provider charges |
+| --- | --- | --- | --- |
+| **Local** · default for new songs | Qwen on your Mac | ACE-Step on your Mac | None |
+| **Cloud** | DeepSeek Pro | Mureka 9.5 via Tencent Cloud | Lyrics by usage, music per track |
+| **Hybrid** | DeepSeek Pro | ACE-Step on your Mac | Lyrics by usage only |
 
-   You can also [download the source ZIP](https://github.com/gylucio/VerseDeck/releases/download/v1.0.0/VerseDeck-1.0.0-source.zip), extract it and double-click **Build.command**. Finder reveals the built app in `dist/`.
-2. Choose your interface language in **Artist & models**. Open **Setup & models** and install **Core** first. Have [Homebrew](https://brew.sh/) available or install both uv and FFmpeg yourself. Installation requires network access and several GB of disk space.
-3. Choose **Lyrics**, **Music** and **Voice & stems** for a fully local workflow. Music requires Apple developer tools. Model downloads can take a while. To use a cloud music service, install Core and Stems instead and configure a supported provider in **Artist & models**.
-4. In Professional mode click **New song**, then **Add fictional chat**. Try “Give the rooftop sunflowers a drum solo.” Pick your preferences, generate lyrics or paste your own, then continue to **Takes**. Start with one short take.
+Every mode lets you review the lyrics before generating music. VerseDeck keeps the generated vocal and handles stem separation, lyric alignment, mixing and export on your Mac. If you already have a DeepSeek plan, you can switch to local music on the review screen without paying for another draft.
 
-The application is ad-hoc signed and has no Apple notarization. If macOS blocks a downloaded binary, review and build the source. Model weights are downloaded separately.
+## Make a 30-second demo
 
-## Choose a mode
+### 1. Build the app
 
-The app starts in **Professional mode**. Select **Quick create** in the sidebar to open **Inspiration mode** for free. Describe your idea or import a chat. Choose a genre, duration and lead or let AI decide. **Create song plan** sends one paid request to DeepSeek Pro. Edit the lyrics and arrangement before **Confirm and create song** requests one Mureka 9.5 track. The app keeps the generated vocal and runs separation, mixing, alignment and export locally. If a local stage fails, fix the setup and use **Resume locally** to reuse the selected take. Lyric or arrangement changes require new music.
+Install Xcode Command Line Tools first. Setup needs internet access and either [Homebrew](https://brew.sh/) or an existing installation of `uv` and `ffmpeg`.
 
-**Professional mode** keeps the ten steps for manual control and local models.
+```sh
+git clone --branch feature/quick-create-modes --single-branch https://github.com/gylucio/VerseDeck.git
+cd VerseDeck
+bash Mac/build.sh
+open "dist/VerseDeck Community.app"
+```
 
-Switch between Rap and Pop in the sidebar. A snapshot preserves the original project. Your material and lyrics carry over, while audio needs a new take. Pop adds mood, delivery, range, hook and harmony preferences to the same ten steps.
+You can also [download this branch](https://github.com/gylucio/VerseDeck/archive/refs/heads/feature/quick-create-modes.zip), unzip it and double-click `Build.command`. Open the app that Finder reveals when the build finishes.
 
-## What you can do
+### 2. Install the local models
 
-- Combine up to four style references from 19 rap artists and 57 links or 12 Mandopop artists with track searches. References guide writing and arrangement. Artist voices and recordings are not included.
-- Write in Chinese, English or both. Review repeated lines and rhymes locally. Keep the first draft or request a revision.
-- Generate locally with ACE-Step or opt into cloud generation. Rework a time range as a separate take.
-- Separate stems, keep the original singer or convert the lead using an authorized recording. Review timing, mix levels and lyrics.
-- Export FLAC, WAV, MP3, LRC, text and a standalone player. Group up to eight tracks with optional cover art. Publishing is manual.
+Open **Setup & models → Local production**. Install **Lyrics**, **Music & repair**, then **Stems & timing**. Each includes Core. You can skip voice conversion to keep the generated singer.
 
-## Before sharing
+Allow several GB for dependencies and weights. For Cloud or Hybrid, [install only the components you need](docs/guide.md#what-to-install).
 
-The app saves unencrypted project files on this Mac. Cloud actions send selected inputs to the provider and may cost money. Review the [data flow](SECURITY.md) before importing a chat or sharing an export.
+### 3. Listen to the chorus
 
-[Architecture and model setup](docs/guide.md) · [Contributing](CONTRIBUTING.md)
+Click **New song → Quick create**. Choose **Local**, **Pop** and `00:30`. Leave the title blank and try this prompt.
 
-## License
+> Every evening the pianist upstairs gets stuck on the same bar. Today I taped up the last moving box and heard them play right through it. Write a quiet Mandarin pop song. In the chorus I pick up the broom to bang on the ceiling and end up tapping along instead.
 
-Original work is licensed under [MIT](LICENSE). The [Seed-VC patch](engine/seed.patch) is separately licensed under [GPL-3.0](engine/LICENSE-GPL-3.0). See [third-party notices](NOTICE.md).
+1. Click **Create song plan**. Read the chorus aloud. If the draft gives away the ending, move that line to the end.
+2. Click **Confirm and create song**. When the track is ready, click a lyric to jump to that line.
+3. Reopen the song in **My music** or download MP3, FLAC, WAV or a ZIP with synced lyrics and an offline player.
+
+**How long does it take?** On one Apple silicon Mac with 16 GB of memory and the models already installed, two local pop tracks took 43 and 51 seconds from confirmation to export. Both targeted 30 seconds. The resulting tracks ran for 39 and 30 seconds. Check duration and lyric timing by ear before a live demo.
+
+## Take control in Professional mode
+
+![Pop style controls in Professional mode](docs/studio.png)
+
+| What you want to change | Where to go |
+| --- | --- |
+| Try a different delivery on the chorus | Adjust **Style**, then compare versions in **Takes** or regenerate a section with ACE-Step |
+| Bring the vocal forward | Raise the lead gain in **Master** and render the mix again |
+| Fix a lyric that appears too soon | Edit line starts in **Export** and rebuild the package |
+| Find yesterday’s take | Open **History** and look for the time and production step |
+
+Professional mode also supports bilingual lyrics, blends of up to four genres, voice conversion with authorized recordings and albums of up to eight tracks. See the [user guide](docs/guide.md).
+
+## Before you share
+
+VerseDeck stores projects and history unencrypted on your Mac. Remove private details before importing chats. Cloud and Hybrid send the relevant inputs to the selected providers. Check their bills for actual charges. Use material and recordings you have permission to process. Publishing to a music platform is a manual step.
+
+[Privacy](SECURITY.md) · [Recover interrupted work](docs/guide.md#recover-interrupted-work) · [Third-party notices](NOTICE.md)
+
+Original VerseDeck code is available under the [MIT license](LICENSE). The [Seed-VC patch](engine/seed.patch) is licensed separately under [GPL-3.0](engine/LICENSE-GPL-3.0).
